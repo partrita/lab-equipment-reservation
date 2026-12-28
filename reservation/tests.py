@@ -77,7 +77,7 @@ class GetDailyReservationsListTests(TestCase):
         equipment_id = 1
         username = 'testuser'
 
-        day_list = _get_daily_reservations_list(mock_reservation_manager, equipment_id, username, start_day_datetime, myrange)
+        day_list = _get_daily_reservations_list(mock_reservation_manager, equipment_id, start_day_datetime)
 
         self.assertEqual(len(day_list), 5)
         self.assertEqual(day_list[0], expected_slots_day0)

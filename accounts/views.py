@@ -1,143 +1,135 @@
-from django.shortcuts import render, redirect
-from django.http import HttpRequest, HttpResponse
-from django.contrib.auth.models import User
-from .models import Profile
-# Import the new helper function
-from reservation.views import get_blog_posts
+from typing import Any
+from urllib.parse import urlencode
+
 from django.contrib import auth
-
-# PW 찾기 관련
-from django.contrib.auth.views import PasswordResetView
-from django.contrib.auth.views import PasswordResetConfirmView
-from django.urls import reverse_lazy
-
-
-# SMTP 관련 인증
-from django.template.loader import render_to_string
-from django.utils.http import urlsafe_base64_decode
+from django.contrib.auth.models import User
+from django.contrib.auth.views import PasswordResetConfirmView, PasswordResetView
 from django.core.mail import EmailMessage
+from django.http import HttpRequest, HttpResponse
+from django.shortcuts import redirect, render
+from django.template.loader import render_to_string
+from django.urls import reverse, reverse_lazy
 from django.utils.encoding import force_str
-# Import reverse for redirecting with URL names
-from django.urls import reverse
+from django.utils.http import urlsafe_base64_decode
+
+from reservation.views import get_blog_posts
+from .models import Profile
 from .tokens import account_activation_token
 
-# Helper function to send activation email
-def send_activation_email(request: HttpRequest, user: User, current_site: any, uid: str, token: str) -> None:
-    message = render_to_string('accounts/activation_email.html', {
-        'user': user,
-        'domain': current_site.domain,
-        'uid': uid,
-        'token': token,
-    })
-    mail_title = "사회대 스터디룸 예약 시스템 계정 활성화 확인"
-    mail_to = user.email
-    email = EmailMessage(mail_title, message, to=[mail_to])
+
+def send_activation_email(
+    request: HttpRequest, user: User, current_site: Any, uid: str, token: str
+) -> None:
+    message = render_to_string(
+        "accounts/activation_email.html",
+        {
+            "user": user,
+            "domain": current_site.domain,
+            "uid": uid,
+            "token": token,
+        },
+    )
+    mail_title = "실험 장비 예약 시스템 계정 활성화 확인"
+    email = EmailMessage(mail_title, message, to=[user.email])
     email.send()
 
+
 def signup(request: HttpRequest) -> HttpResponse:
-    # 포스트 방식으로 들어오면
-    if request.method == 'POST':
-        # 비밀번호 확인도 같다면
-        if request.POST['password1'] ==request.POST['password2']:
-            # 유저 만들기
-            mail_to = request.POST["email"]
-            
-            # 이메일이 있다면 실패
-            if len(User.objects.filter(email=mail_to)) == 0:
-                user = User.objects.create_user(username=request.POST['username'], email=mail_to, password=request.POST['password1'])
-                user.is_active = True
-                user.save()
-                realname = request.POST['realname'] # 실명
-                profile = Profile(user=user, realname=realname)
-                profile.save() # 저장
+    if request.method != "POST":
+        return render(request, "accounts/signup.html")
 
-                # current_site = get_current_site(request)
-                # uid = urlsafe_base64_encode(force_bytes(user.pk))
-                # token = account_activation_token.make_token(user)
-                # send_activation_email(request, user, current_site, uid, token)
+    password1 = request.POST.get("password1", "")
+    password2 = request.POST.get("password2", "")
+    if password1 != password2:
+        return render(
+            request,
+            "accounts/signup.html",
+            {"msg": "비밀번호가 일치하지 않습니다."},
+        )
 
-                msg = "회원가입이 완료되었습니다. 로그인 후 이용해주세요."
-                # Redirect to reservation home view with a success message
-                # Make sure 'home' is the correct name of the URL pattern for reservation.views.home
-                return redirect(f"{reverse('home')}?msg={msg}")
-            else:
-                msg = mail_to + "의 이메일로 인증한 학번 계정이 존재합니다. 비밀번호 재설정을 이용해주세요"
-                return render(request, 'accounts/login.html', {'msg':msg})
-    # 포스트 방식 아니면 페이지 띄우기
-    return render(request, 'accounts/signup.html')
+    mail_to = request.POST.get("email", "")
+    if User.objects.filter(email=mail_to).exists():
+        msg = (
+            f"{mail_to}의 이메일로 인증한 학번 계정이 존재합니다. "
+            "비밀번호 재설정을 이용해주세요"
+        )
+        return render(request, "accounts/login.html", {"msg": msg})
+
+    user = User.objects.create_user(
+        username=request.POST.get("username", ""),
+        email=mail_to,
+        password=password1,
+    )
+    user.is_active = True
+    user.save()
+
+    Profile.objects.create(user=user, realname=request.POST.get("realname", ""))
+
+    query = urlencode({"msg": "회원가입이 완료되었습니다. 로그인 후 이용해주세요."})
+    return redirect(f"{reverse('home')}?{query}")
 
 
-# 메일확인
 def confirm(request: HttpRequest) -> HttpResponse:
-    return render(request, 'accounts/confirm.html')
+    return render(request, "accounts/confirm.html")
+
 
 def login(request: HttpRequest) -> HttpResponse:
-    # 포스트 방식으로 들어오면
-    if request.method == 'POST':
-        # 정보 가져와서 
-        username = request.POST['username']
-        password = request.POST['password']
-        # 로그인
-        user = auth.authenticate(request, username=username, password=password)
-        # 성공
-        if user is not None:
-            auth.login(request, user)
-            return redirect('home')
-        # 실패
-        else:
-            return render(request, 'accounts/login.html', {'msg': '학번 또는 비밀번호가 틀렸거나 웹 메일이 인증되지 않았습니다.'})
-    else:
-        return render(request, 'accounts/login.html')
+    if request.method != "POST":
+        return render(request, "accounts/login.html")
+
+    username = request.POST.get("username", "")
+    password = request.POST.get("password", "")
+    user = auth.authenticate(request, username=username, password=password)
+    if user is not None:
+        auth.login(request, user)
+        return redirect("home")
+
+    return render(
+        request,
+        "accounts/login.html",
+        {"msg": "학번 또는 비밀번호가 틀렸거나 웹 메일이 인증되지 않았습니다."},
+    )
+
 
 def logout(request: HttpRequest) -> HttpResponse:
-    # 포스트 방식으로 들어오면
-    if request.method == 'POST':
-        # 유저 로그아웃
+    if request.method == "POST":
         auth.logout(request)
-        return redirect('home')
-    # GET 요청 시 홈으로 리다이렉트
-    return redirect('home')
+    return redirect("home")
+
 
 def activate(request: HttpRequest, uidb64: str, token: str) -> HttpResponse:
     try:
         uid = force_str(urlsafe_base64_decode(uidb64))
         user = User.objects.get(pk=uid)
-    except(TypeError, ValueError, OverflowError, User.DoesNotExsit):
+    except (TypeError, ValueError, OverflowError, User.DoesNotExist):
         user = None
+
     if user is not None and account_activation_token.check_token(user, token):
         user.is_active = True
         user.save()
         auth.login(request, user)
         return redirect("home")
-    else:
-        # Use the helper function to get notices and lost items
-        notices = get_blog_posts(category_name="공지사항", count=3)
-        losts = get_blog_posts(category_name="분실물", count=3)
-        return render(request, 'reservation/home.html', {'notices':notices, 'losts':losts, 'msg' : '이메일 인증 오류가 발생하였습니다'})
-    # There was a 'return' statement here with no value, which is unnecessary.
-    # If the intention was to ensure the function always returns an HttpResponse,
-    # the else block already does. If user is None and token check fails, it falls through.
-    # However, the original code also had a 'return' at the very end.
-    # It should be 'return redirect("home")' or similar if activation fails but user is None.
-    # For now, I'll remove the bare 'return' and ensure the else branch is always hit if not successful.
-    # The original logic implies if user is None OR token is invalid, it shows the error.
-    # The 'return' at the end of the function is unreachable if the if/else covers all paths.
-    # Let's assume the current if/else structure is intended and the final 'return' was an artifact.
+
+    notices = get_blog_posts(category_name="공지사항", count=3)
+    losts = get_blog_posts(category_name="분실물", count=3)
+    return render(
+        request,
+        "reservation/home.html",
+        {
+            "notices": notices,
+            "losts": losts,
+            "msg": "이메일 인증 오류가 발생하였습니다",
+        },
+    )
+
 
 class MyPasswordResetView(PasswordResetView):
-    success_url=reverse_lazy('login')
-    template_name = 'accounts/password_reset_form.html'
-    email_template_name = 'accounts/password_reset.html'
-    mail_title="비밀번호 재설정"
-    # html_email_template_name = ...
+    success_url = reverse_lazy("login")
+    template_name = "accounts/password_reset_form.html"
+    email_template_name = "accounts/password_reset.html"
+    mail_title = "비밀번호 재설정"
 
-    def form_valid(self, form):
-        return super().form_valid(form)
 
 class MyPasswordResetConfirmView(PasswordResetConfirmView):
-    success_url=reverse_lazy('login')
-    template_name = 'accounts/password_reset_confirm.html'
-
-    def form_valid(self, form):
-        # messages.info(self.request, '암호 리셋을 완료했습니다.')
-        return super().form_valid(form)
+    success_url = reverse_lazy("login")
+    template_name = "accounts/password_reset_confirm.html"

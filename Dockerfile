@@ -25,9 +25,5 @@ COPY . .
 # Collect static files
 RUN python manage.py collectstatic --noinput
 
-# Run migrations (This might be better in a release command on fly, but for simple sqlite we do it here or let it be)
-# RUN python manage.py migrate
-
-EXPOSE 8000
-
-CMD ["gunicorn", "--bind", "0.0.0.0:8000", "mysite.wsgi:application"]
+# Run migrations on startup and start gunicorn
+CMD ["sh", "-c", "python manage.py migrate --noinput && exec gunicorn --bind 0.0.0.0:${PORT:-8000} mysite.wsgi:application"]

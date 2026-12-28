@@ -51,7 +51,7 @@ class SendActivationEmailTests(TestCase):
         )
 
         # Assert EmailMessage was initialized correctly
-        expected_mail_title = "사회대 스터디룸 예약 시스템 계정 활성화 확인"
+        expected_mail_title = "실험 장비 예약 시스템 계정 활성화 확인"
         mock_email_message_cls.assert_called_once_with(
             expected_mail_title,
             "Test email message body", # The mocked message body
